@@ -123,6 +123,11 @@ const getColDef = (props) => {
     if (schema.comparator) {
       def.sortComparator = schema.comparator;
     }
+    // Formats the value for CSV export so it matches what the cell displays,
+    // while the row keeps its raw value (e.g. an ISO date for chronological sorting).
+    if (schema.formatter) {
+      def.valueFormatter = ({ value }) => schema.formatter(value);
+    }
     return def;
   });
   const buttons = [];
@@ -382,6 +387,7 @@ DefaultCRUDTable.propTypes = {
       sortable: PropTypes.bool,
       component: PropTypes.elementType,
       comparator: PropTypes.func,
+      formatter: PropTypes.func,
       tooltip: PropTypes.oneOfType([PropTypes.string, PropTypes.func, PropTypes.bool]),
     }),
   ).isRequired,
