@@ -11,7 +11,7 @@ import { alpha, styled } from "@mui/material/styles";
 import { DataGrid, GridPagination, GridToolbar, useGridApiRef } from "@mui/x-data-grid";
 import _ from "lodash";
 import PropTypes from "prop-types";
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { DefaultTableCell } from "./CRUDTableCell";
@@ -79,14 +79,21 @@ const WIDTH_MAPPING = {
   xxlarge: 300,
 };
 
+// Opt-in DataGrid features; a module constant keeps the reference stable across renders.
+const COLUMN_GROUPING_FEATURES = { columnGrouping: true };
+
+// Keeps the pagination and the Columns button in view when most columns are hidden
+const MIN_TOOLBAR_WIDTH = 600;
+
 // Sum of all column widths so the table (and its right-aligned toolbar) can size to
 // its content rather than the viewport. Returns null when any column flexes — then the
 // grid must fill its container and the content width is indeterminate.
-const getContentWidth = (columns) => {
-  if (columns.some((col) => col.flex)) {
+const getContentWidth = (columns, visibilityModel = {}) => {
+  const visible = columns.filter((col) => visibilityModel[col.field] !== false);
+  if (visible.some((col) => col.flex)) {
     return null;
   }
-  return columns.reduce((sum, col) => sum + Math.max(col.width ?? 100, col.minWidth ?? 0), 0);
+  return visible.reduce((sum, col) => sum + Math.max(col.width ?? 100, col.minWidth ?? 0), 0);
 };
 
 const getColDef = (props) => {
@@ -115,11 +122,20 @@ const getColDef = (props) => {
           </Tooltip>
         )
       },
-      width: schema.size === "flex" ? undefined : WIDTH_MAPPING[schema.size] || 50,
+      width: schema.size === "flex" ? undefined : schema.width || WIDTH_MAPPING[schema.size] || 50,
       flex: schema.size === "flex" ? 1 : undefined,
       minWidth: 50,
     };
 
+    if (schema.headerLabel) {
+      def.renderHeader = () => <div className="MuiDataGrid-columnHeaderTitle">{schema.headerLabel}</div>;
+    }
+    if (schema.headerClassName) {
+      def.headerClassName = schema.headerClassName;
+    }
+    if (schema.cellClassName) {
+      def.cellClassName = schema.cellClassName;
+    }
     if (schema.comparator) {
       def.sortComparator = schema.comparator;
     }
@@ -291,7 +307,16 @@ const CustomizedMenus = (props) => {
 export const DefaultCRUDTable = ({ sortModel = [{ field: "id", sort: "asc" }], ...props }) => {
   const { ref } = useOnMount(props);
   const columns = getColDef(props);
-  const contentWidth = getContentWidth(columns);
+  // Hidden columns stay in the grid (sorting by them still works) — only used when the caller passes a model.
+  const [visibilityModel, setVisibilityModel] = useState(props.columnVisibilityModel ?? {});
+  useEffect(() => {
+    if (props.columnVisibilityModel) {
+      setVisibilityModel(props.columnVisibilityModel);
+    }
+  }, [props.columnVisibilityModel]);
+  const columnsWidth = getContentWidth(columns, visibilityModel);
+  const contentWidth =
+    columnsWidth != null && props.columnVisibilityModel ? Math.max(columnsWidth, MIN_TOOLBAR_WIDTH) : columnsWidth;
   // Card has px: 2 (16px each side) — add it so the grid's content box fits the columns exactly.
   const cardWidth = contentWidth != null ? contentWidth + 32 : "100%";
   return (
@@ -320,6 +345,10 @@ export const DefaultCRUDTable = ({ sortModel = [{ field: "id", sort: "asc" }], .
           rows={props.items}
           hideFooter
           pageSizeOptions={[props.countPerPage]}
+          columnGroupingModel={props.columnGroupingModel}
+          experimentalFeatures={props.columnGroupingModel ? COLUMN_GROUPING_FEATURES : undefined}
+          columnVisibilityModel={props.columnVisibilityModel ? visibilityModel : undefined}
+          onColumnVisibilityModelChange={props.columnVisibilityModel ? setVisibilityModel : undefined}
           slots={{
             toolbar: (toolbarProps) => <CustomToolbar {...toolbarProps} {...props} />,
             noRowsOverlay: props.noRowsOverlay || NoRowsOverlay,
@@ -383,8 +412,19 @@ DefaultCRUDTable.propTypes = {
       component: PropTypes.elementType,
       comparator: PropTypes.func,
       tooltip: PropTypes.oneOfType([PropTypes.string, PropTypes.func, PropTypes.bool]),
+      // Exact width in px; overrides the `size` preset. Ignored when size is "flex".
+      width: PropTypes.number,
+      // Short text for the column header; `label` is still used in the CSV and the column picker.
+      headerLabel: PropTypes.string,
+      headerClassName: PropTypes.string,
+      cellClassName: PropTypes.string,
     }),
   ).isRequired,
+  // MUI DataGrid column groups, e.g. [{ groupId: "Mock", children: [{ field: "mockPassed" }] }]
+  columnGroupingModel: PropTypes.arrayOf(PropTypes.object),
+  // MUI DataGrid column visibility, e.g. { createDate: false }. Hidden columns can still be sorted by, but are left out of exports.
+  // Pass a stable (memoised) object; the toolbar column picker still works on top of it.
+  columnVisibilityModel: PropTypes.objectOf(PropTypes.bool),
   countPerPage: PropTypes.number,
   onCreate: PropTypes.func,
   onRead: PropTypes.func,
