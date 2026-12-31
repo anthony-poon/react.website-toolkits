@@ -82,6 +82,9 @@ const WIDTH_MAPPING = {
 // Opt-in DataGrid features; a module constant keeps the reference stable across renders.
 const COLUMN_GROUPING_FEATURES = { columnGrouping: true };
 
+// Keeps the pagination and the Columns button in view when most columns are hidden
+const MIN_TOOLBAR_WIDTH = 600;
+
 // Sum of all column widths so the table (and its right-aligned toolbar) can size to
 // its content rather than the viewport. Returns null when any column flexes — then the
 // grid must fill its container and the content width is indeterminate.
@@ -124,6 +127,9 @@ const getColDef = (props) => {
       minWidth: 50,
     };
 
+    if (schema.headerLabel) {
+      def.renderHeader = () => <div className="MuiDataGrid-columnHeaderTitle">{schema.headerLabel}</div>;
+    }
     if (schema.headerClassName) {
       def.headerClassName = schema.headerClassName;
     }
@@ -308,7 +314,9 @@ export const DefaultCRUDTable = ({ sortModel = [{ field: "id", sort: "asc" }], .
       setVisibilityModel(props.columnVisibilityModel);
     }
   }, [props.columnVisibilityModel]);
-  const contentWidth = getContentWidth(columns, visibilityModel);
+  const columnsWidth = getContentWidth(columns, visibilityModel);
+  const contentWidth =
+    columnsWidth != null && props.columnVisibilityModel ? Math.max(columnsWidth, MIN_TOOLBAR_WIDTH) : columnsWidth;
   // Card has px: 2 (16px each side) — add it so the grid's content box fits the columns exactly.
   const cardWidth = contentWidth != null ? contentWidth + 32 : "100%";
   return (
@@ -406,6 +414,8 @@ DefaultCRUDTable.propTypes = {
       tooltip: PropTypes.oneOfType([PropTypes.string, PropTypes.func, PropTypes.bool]),
       // Exact width in px; overrides the `size` preset. Ignored when size is "flex".
       width: PropTypes.number,
+      // Short text for the column header; `label` is still used in the CSV and the column picker.
+      headerLabel: PropTypes.string,
       headerClassName: PropTypes.string,
       cellClassName: PropTypes.string,
     }),
